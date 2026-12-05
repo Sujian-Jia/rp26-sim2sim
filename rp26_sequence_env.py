@@ -1,9 +1,11 @@
 """RP26 三维指令、五帧历史的 Isaac Lab 训练环境。"""
 
 import torch
+from isaaclab.utils.math import quat_from_euler_xyz, quat_mul
 from isaaclab.utils import configclass
 
 from rp26_flat_env import FlatCfg, FlatEnv
+from rp26_terrain_curriculum import STRIDE_M, TERRAIN_NAMES, randomized_dynamics, spawn_course, terrain_height
 from rp26_observation import (
     COMMAND_DIM, DIRECT_HEIGHT_DIM, FRAME_DIM, HEIGHT_DEFAULT_M, HEIGHT_MAX_M, HEIGHT_MIN_M,
     HISTORY_DIM, HISTORY_FRAMES, STABLE_COMMAND_SCALE, observation_parts, sequence_parts,
@@ -22,11 +24,23 @@ class SequenceCfg(FlatCfg):
     sequence_mode: str = 'stable'
     observation_variant: str = 'B'
     command_schedule_slots: int = 4096
+    warm_start_source: str = ''
+    terrain_curriculum: bool = False
+    terrain_initial_level: int = 0
+    domain_randomization: bool = False
+    mass_variation: float = 0.05
+    tire_friction_range: tuple[float, float] = (0.70, 0.90)
+    action_delay_max_ticks: int = 1
+    initial_pitch_deg: float = 2.0
+    push_interval_ticks: int = 70
+    push_max_delta_m_s: float = 0.06
     sequence_height_bounds_m: tuple[float, float] = (HEIGHT_MIN_M, HEIGHT_MAX_M)
     sequence_height_default_m: float = HEIGHT_DEFAULT_M
     sequence_command_scale: tuple[float, float, float] = STABLE_COMMAND_SCALE
     sequence_initial_command_limits: tuple[float, float] = (0.25, 0.50)
     sequence_reward: str = 'fudan_stable_scut_v14'
+    height_reward_weight: float = 1.0
+    height_reward_sigma_m2: float = 0.001
 
 
 @configclass
@@ -64,8 +78,48 @@ class SequenceEnv(FlatEnv):
         drive[draws[..., 2] < 0.25] = 0.0
         low, high = cfg.sequence_height_bounds_m
         height = low + (high - low) * draws[..., 3:4]
+        if cfg.sequence_mode == 'pin':
+            # Pin 的纵向命令固定为零。每回合均匀抽取两种旋转方向与 0.65–0.95 rad/s 目标。
+            signs = torch.where(draws[..., 0] < 0.5, -1.0, 1.0)
+            drive[..., 0] = 0.0
+            drive[..., 1] = signs * (0.65 + 0.30 * draws[..., 1])
         self.command_schedule = torch.cat((drive, height), dim=-1).to(self.device)
         self.command_episode = torch.zeros(self.num_envs, dtype=torch.long, device=self.device)
+
+        self.terrain_levels = torch.full_like(self.command_episode, cfg.terrain_initial_level)
+        self.course_level_max = cfg.terrain_initial_level
+        self.delay_ticks = None
+        self.randomization_generator = None
+        self.enable_training_disturbance = False
+        self.track_progress = False
+
+    def _setup_scene(self):
+        super()._setup_scene()
+        if self.cfg.terrain_curriculum:
+            # 六级均为独立训练碰撞体。实际比赛场地入口仍引用原有 G4 产物。
+            for env_path in self.scene.env_prim_paths:
+                spawn_course(env_path)
+
+    def start_training_variations(self):
+        if self.cfg.domain_randomization:
+            self.delay_ticks, self.randomization_generator = randomized_dynamics(self)
+            self.enable_training_disturbance = True
+        self.track_progress = self.cfg.terrain_curriculum
+        if self.track_progress or self.enable_training_disturbance:
+            self.reset()
+
+    def _ground_height(self):
+        if not self.cfg.terrain_curriculum:
+            return self.scene.env_origins[:, 2]
+        relative = self.robot.data.root_pos_w - self.scene.env_origins
+        return self.scene.env_origins[:, 2] + terrain_height(
+            self.terrain_levels, relative[:, 0] - self.terrain_levels * STRIDE_M, relative[:, 1])
+
+    def actuator_actions(self):
+        # 一步延时表示控制器发出新动作后再等 20 ms。观测仍记录控制器本次实际发出的动作。
+        if self.delay_ticks is None or not self.enable_training_disturbance:
+            return self.actions
+        return torch.where(self.delay_ticks[:, None] == 0, self.actions, self.previous_action)
 
     def _reset_commands(self, env_ids):
         if self.fixed_command is not None:
@@ -79,7 +133,32 @@ class SequenceEnv(FlatEnv):
     def _reset_idx(self, env_ids):
         if env_ids is None:
             env_ids = self.robot._ALL_INDICES
+        if self.track_progress and self.fixed_command is None:
+            timeout = self.reset_time_outs[env_ids] & ~self.reset_terminated[env_ids]
+            velocity = self.upright_frame_state()[0][env_ids, 1]
+            requested = self.commands[env_ids, 0]
+            travel_y = self.robot.data.root_pos_w[env_ids, 1] - self.scene.env_origins[env_ids, 1]
+            # 通过前进距离与末端速度判断升级。停止/转向回合不负责晋级，跌倒降一级。
+            advance = timeout & (requested >= 0.12) & (travel_y >= 0.35) & ((velocity - requested).abs() <= 0.12)
+            before = self.terrain_levels[env_ids]
+            self.terrain_levels[env_ids] = (before + advance.long() - self.reset_terminated[env_ids].long()).clamp(0, len(TERRAIN_NAMES) - 1)
+            highest = int(self.terrain_levels.max())
+            if highest > self.course_level_max:
+                self.course_level_max = highest
+                print(f'RP26 curriculum reached {TERRAIN_NAMES[highest]} at tick {self.common_step_counter}', flush=True)
         super()._reset_idx(env_ids)
+        if self.cfg.terrain_curriculum or self.enable_training_disturbance:
+            data = self.robot.data
+            root = data.default_root_state[env_ids, :7].clone()
+            root[:, :3] += self.scene.env_origins[env_ids]
+            root[:, 0] += self.terrain_levels[env_ids] * STRIDE_M
+            root[:, 2] += self.lift
+            if self.enable_training_disturbance and self.fixed_command is None:
+                angles = torch.rand(len(env_ids), generator=self.randomization_generator).to(self.device)
+                pitch = (2 * angles - 1) * self.cfg.initial_pitch_deg * (torch.pi / 180.0)
+                zero = torch.zeros_like(pitch)
+                root[:, 3:7] = quat_mul(quat_from_euler_xyz(pitch, zero, zero), root[:, 3:7])
+            self.robot.write_root_pose_to_sim(root, env_ids)
         # 只清刚结束的并行车辆。其他车保留自己的五帧历史和动作，避免跨回合串数据。
         if self.history is not None:
             self.history[env_ids] = 0.0
@@ -91,6 +170,23 @@ class SequenceEnv(FlatEnv):
         self.penultimate_action.copy_(self.previous_action)
         self.previous_action.copy_(self.actions)
         super()._pre_physics_step(actions)
+        if self.enable_training_disturbance and self.common_step_counter % self.cfg.push_interval_ticks == 0:
+            # 先读世界系速度，然后叠加小幅平面冲量等效速度增量。角速度与垂直速度保留。
+            delta = (2 * torch.rand((self.num_envs, 2), generator=self.randomization_generator) - 1)
+            velocity = self.robot.data.root_vel_w.clone()
+            velocity[:, :2] += delta.to(self.device) * self.cfg.push_max_delta_m_s
+            self.robot.write_root_velocity_to_sim(velocity)
+
+    def direct_observation(self, velocity, angular, gravity):
+        # 用原来 27 维的顺序和单位，只在两列驱动指令后追加米制 height。
+        data = self.robot.data
+        obs = torch.cat(observation_parts(
+            velocity, angular, gravity, self.commands, data.joint_pos[:, self.hip_ids],
+            data.joint_vel[:, self.hip_ids], data.joint_vel[:, self.wheel_ids], self.signs, self.actions,
+        ), dim=1)
+        if not torch.isfinite(obs).all():
+            raise RuntimeError('Nonfinite RP26 direct-height observation')
+        return obs
 
     def _get_observations(self):
         velocity, angular, gravity = self.upright_frame_state()
@@ -103,12 +199,7 @@ class SequenceEnv(FlatEnv):
         critic = torch.cat((velocity, frame), dim=1)
         if self.cfg.observation_variant == 'A':
             # A 把仿真真值线速度放进策略输入。B 估计速度。价值网络输入与奖励保持共用。
-            policy = torch.cat(observation_parts(
-                velocity, angular, gravity, self.commands, data.joint_pos[:, self.hip_ids],
-                data.joint_vel[:, self.hip_ids], data.joint_vel[:, self.wheel_ids], self.signs, self.actions,
-            ), dim=1)
-            if not torch.isfinite(policy).all():
-                raise RuntimeError('Nonfinite RP26 direct-height observation')
+            policy = self.direct_observation(velocity, angular, gravity)
             return {'policy': policy, 'critic': critic}
         # wrapper 初始化、读取和 step 都可能请求观测。每个 20 ms 控制步只推进一次历史。
         tick = self.common_step_counter
@@ -130,13 +221,20 @@ class SequenceEnv(FlatEnv):
         speed_error = self.commands[:, 0] - velocity[:, 1]
         yaw_error = self.commands[:, 1] - angular[:, 2]
         # 训练地面 z=环境原点。误差单位是 m，目标由 commands[:,2] 直接进入奖励。
-        height_error = self.robot.data.root_pos_w[:, 2] - self.scene.env_origins[:, 2] - self.commands[:, 2]
+        height_error = self.robot.data.root_pos_w[:, 2] - self._ground_height() - self.commands[:, 2]
+        if self.cfg.sequence_mode == 'pin':
+            # Spin 关注竖直轴角速度和平面位移。与 Stable 分开训练，保留姿态、终止与微小高度奖励。
+            drift = (velocity[:, :2] / 0.08).square().sum(dim=1)
+            return (1.45 * torch.exp(-(yaw_error / 0.20).square()) + 0.85 * torch.exp(-drift)
+                    + 0.25 * torch.exp(-height_error.square() / 0.001) - 4.0 * gravity[:, :2].square().sum(dim=1)
+                    - 0.09 * self.action_change - 0.02 * self.actions.square().mean(dim=1)
+                    - 4.0 * self.reset_terminated.float())
         action_rate = (self.actions - self.previous_action).square().sum(dim=1)
         hip_smoothness = (self.actions[:, :4] - 2 * self.previous_action[:, :4]
                           + self.penultimate_action[:, :4]).square().sum(dim=1)
         return (
             torch.exp(-speed_error.square() / 0.25) + torch.exp(-yaw_error.square() / 0.25)
-            + torch.exp(-height_error.square() / 0.001) - 15.0 * gravity[:, :2].square().sum(dim=1)
+            + self.cfg.height_reward_weight * torch.exp(-height_error.square() / self.cfg.height_reward_sigma_m2) - 15.0 * gravity[:, :2].square().sum(dim=1)
             - 0.05 * angular[:, :2].square().sum(dim=1) - 0.01 * (action_rate + hip_smoothness)
             - 4.0 * self.reset_terminated.float()
         )

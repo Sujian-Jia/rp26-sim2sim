@@ -134,6 +134,7 @@ class FlatCfg(DirectRLEnvCfg):
     # 旧实验仍可传恒力。V2 以 q_slide 为输入，每 2 ms 查每侧自己的轴向推力表。
     gas_spring_force_n: float = 0.0
     spring_profile: str = LEGACY
+    hip_action_scale_rad: float = HIP_SCALE
 
 
 class FlatEnv(DirectRLEnv):
@@ -256,11 +257,15 @@ class FlatEnv(DirectRLEnv):
         self.action_change.copy_((actions - self.actions).square().mean(dim=1))
         self.actions.copy_(actions)
 
+    def actuator_actions(self):
+        return self.actions
+
     def _apply_action(self):
         # 每个物理步把缓存里的动作写给执行器。前四列是位置目标，后两列是速度目标。
         # 髋部动作 0.5 表示相对参考零位 +2°，轮子动作 0.5 表示前滚 +4 rad/s。
-        self.robot.set_joint_position_target(self.actions[:, :4] * HIP_SCALE, joint_ids=self.hip_ids)
-        self.robot.set_joint_velocity_target(self.actions[:, 4:] * self.signs * WHEEL_SCALE, joint_ids=self.wheel_ids)
+        applied = self.actuator_actions()
+        self.robot.set_joint_position_target(applied[:, :4] * self.cfg.hip_action_scale_rad, joint_ids=self.hip_ids)
+        self.robot.set_joint_velocity_target(applied[:, 4:] * self.signs * WHEEL_SCALE, joint_ids=self.wheel_ids)
         # 弹簧受力是物理环境的一部分，每个 2 ms 物理步都写入。六列策略动作仍只给髋和轮。
         if self.gas_spring_efforts is not None:
             if self.spring_variable_enabled:
