@@ -1,0 +1,57 @@
+# 本机凭据
+/.jsj-password.local
+.env
+.env.*
+*.key
+*.pem
+*.local
+
+# Python 缓存与虚拟环境
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# 训练、回放与仿真产物（体积大、可重建）
+/logs/
+/isaac_preview/
+outputs/
+runs/
+*.pt
+*.pth
+*.onnx
+*.ckpt
+*.log
+*.tmp
+
+# CAD 与三维原件
+/RMUC2027.stp
+*.stp
+*.step
+*.sldasm
+*.sldprt
+*.SLDASM
+*.SLDPRT
+*.blend
+*.fbx
+
+# 上游源码副本：只作本地对照，不随本仓库发布
+/refs/
+
+# 本地工具、编辑器与会话数据：隐藏目录一律不入库
+/.*/
+!/.github/
+.DS_Store
+Thumbs.db
+*.swp
+
+# 文档默认不入库，只放行对外发布文件。
+# 过程记录、评审草稿、阶段报告一律留在本机；新增公开文档时在此显式放行。
+*.md
+!/README.md
+
