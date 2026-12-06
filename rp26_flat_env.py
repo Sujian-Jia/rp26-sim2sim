@@ -43,7 +43,7 @@ ROBOT = '/World/envs/env_.*/Robot'
 REPLAY_CASES = (('stand', 0.0, 0.0), ('forward', 0.20, 0.0), ('turn', 0.0, 0.40))
 
 
-def make_asset(path):
+def make_asset(path, collision_setup=None):
     # 复用已验收的落地资产，其中有轮胎、刚体质量、髋部驱动和两腿共六个闭环。
     # 轮胎初始最低点离地约 10 mm。地面和物理场景由 Isaac Lab 重新创建。
     stage, base, _, _, closures, poses = ground.build_scene(tire_clearance=0.010)
@@ -94,6 +94,8 @@ def make_asset(path):
         joint_pos={'.*': 0.0},
         joint_vel={'.*': 0.0},
     )
+    if collision_setup is not None:
+        collision_setup(stage, robot)
     if not stage.GetRootLayer().Export(str(path)):
         raise RuntimeError(f'Could not write asset: {path}')
     # 每个闭环有两个锚点，各自记录所在刚体名称和刚体局部坐标。
@@ -138,7 +140,10 @@ class FlatCfg(DirectRLEnvCfg):
 
 
 class FlatEnv(DirectRLEnv):
-    # 历史平地环境保持两指令。新序列环境可以提供高度等额外维度。
+    # FlatEnv 兼容旧 27 维策略，物理环境只接前速 vx（m/s）和偏航 yaw（rad/s）。
+    # 008 三维训练走 rp26_sequence_env.py 的 SequenceEnv + DirectHeightCfg。
+    # Isaac 真人入口仍复用 FlatEnv 步进，在 teleop.py 的观测第 11 列（从零起）
+    # 插入 height（m），再把 28 维观测送给 A 版 ONNX。
     command_dim = 2
 
     def __init__(self, cfg, wheel_signs, anchors):
@@ -495,7 +500,7 @@ def replay(env, wrapped, runner, app, gui, *, sample=None):
     return rows
 
 
-def run_batch(args, app, *, configure=None, env_type=FlatEnv, configure_runner=None, initialize_runner=None, runner_type=OnPolicyRunner, independent_replay=False, replay_batch=None):
+def run_batch(args, app, *, configure=None, env_type=FlatEnv, configure_runner=None, initialize_runner=None, runner_type=OnPolicyRunner, independent_replay=False, replay_batch=None, after_training=None):
     # 一次批次有自己的目录，集中保存训练 USD、有效配置、检查点和回放成绩。
     run_dir = args.run_dir.resolve()
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -542,6 +547,8 @@ def run_batch(args, app, *, configure=None, env_type=FlatEnv, configure_runner=N
         if independent_replay and args.checkpoint is None:
             # 保存最后一次真实 PPO rollout 的观测，用同一输入比较 PyTorch 和导出的 ONNX。
             torch.save(runner.alg.storage.observations.detach().cpu().flatten(0, 1), run_dir / 'observed_inputs.pt')
+            if after_training is not None:
+                after_training(env, run_dir)
             print(f'RP26 training checkpoint for separate replay process: {checkpoint}', flush=True)
             return
         # 显式从磁盘重读权重，验证保存的文件确实能用于推理。回放无需优化器状态。

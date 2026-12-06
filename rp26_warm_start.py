@@ -28,6 +28,15 @@ def input_map(variant):
     return indices, scales
 
 
+def calibrated_height_labels(observation, baseline, midpoint, mirror):
+    # 观测第 11 列是米制目标高度。0.011 m 对应约一个单位的归一化髋动作。
+    # 四髋镜像方向来自实车模型的点动测量。轮动作沿用该状态的本车平衡输出。
+    displacement = (observation[:, 11:12] - midpoint) / 0.011
+    label = baseline.clone()
+    label[:, :4] = (baseline[:, :4] + displacement * mirror).clamp(-1, 1)
+    return label
+
+
 def initialize_from_local_stable(runner, env, source, run_dir):
     teacher = legacy_actor(source, env.device)
     student = runner.alg.policy.actor
@@ -71,33 +80,73 @@ def initialize_from_local_stable(runner, env, source, run_dir):
                            velocity_rmse_m_s=(student.encoder(history) - targets).square().mean(dim=0).sqrt().tolist(),
                            imitation_rmse=(student(observations) - teacher_actions).square().mean().sqrt().item())
     if env.cfg.sequence_reward == 'fudan_stable_calibrated_height':
-        # 髋点动实测表明 [+,-,-,+] 使两条腿同时伸长。此处仅用标定方向生成预训练样本，部署仍只运行策略。
-        x_rows, y_rows = [], []
+        # 先沿用同一条点动采样路线。髋目标过小或过大时，样本中的速度和姿态也会随之变化。
+        states, baseline_actions = [], []
         env.reset()
+        midpoint = env.cfg.sequence_height_default_m
+        low, high = env.cfg.sequence_height_bounds_m
+        mirror = env.commands.new_tensor((1., -1., -1., 1.))
         with torch.no_grad():
             for _ in range(300):
                 observation = env._get_observations()['policy']
                 baseline = teacher(torch.cat((observation[:, :11], observation[:, 12:]), dim=1))
-                displacement = (observation[:, 11:12] - 0.1125) / 0.011
-                mirror = observation.new_tensor((1., -1., -1., 1.))
-                label = baseline.clone()
-                label[:, :4] = (baseline[:, :4] + displacement * mirror).clamp(-1, 1)
-                x_rows.append(observation.clone())
-                y_rows.append(label)
-                env.step(label)
-        inputs, output = torch.cat(x_rows), torch.cat(y_rows)
+                states.append(observation.clone())
+                baseline_actions.append(baseline)
+                env.step(calibrated_height_labels(observation, baseline, midpoint, mirror))
+        states, baseline_actions = torch.cat(states), torch.cat(baseline_actions)
+        # 保留同一个物理状态里的其余 27 列。成组三个高度目标要求网络使用高度列来区分髋动作。
+        # 配对标签仅用于参数初始化。后续仍由 PPO 按双方相同的物理和奖励采样。
+        heights = states.new_tensor((low, midpoint, high))
+        height_inputs = states.repeat_interleave(len(heights), dim=0)
+        height_inputs[:, 11] = heights.repeat(len(states))
+        paired_baseline = baseline_actions.repeat_interleave(len(heights), dim=0)
+        forward_trim = env.cfg.height_init_forward_trim_per_s
+        if forward_trim:
+            # 旧 Stable 当作标签教师。髋伸缩会引入前速漂移，用稽核到的漂移斜率修正教师的前速请求。
+            # 单位为 (m/s)/m。原观测第 9 列仍保存真实命令，姿态和位置来自同一条采样轨迹。
+            with torch.no_grad():
+                teacher_inputs = torch.cat((height_inputs[:, :11], height_inputs[:, 12:]), dim=1)
+                teacher_inputs[:, 9] -= forward_trim * (height_inputs[:, 11] - midpoint)
+                paired_baseline = teacher(teacher_inputs)
+        height_labels = calibrated_height_labels(height_inputs, paired_baseline, midpoint, mirror)
+        inputs, output = (height_inputs, height_labels) if env.cfg.paired_height_init else (
+            states, calibrated_height_labels(states, baseline_actions, midpoint, mirror))
+        fit_inputs = inputs
+        if env.cfg.scale_height_init:
+            # 原高度只跨 0.015 m，监督梯度很小。初始化拟合时把该列居中并缩放到 [-1, 1]。
+            # 旧 Stable 复制过来时该列权重恰为 0，两种输入坐标中的初始输出相等。
+            scale = (high - low) / 2
+            fit_inputs = inputs.clone()
+            fit_inputs[:, 11] = (inputs[:, 11] - midpoint) / scale
         opt = torch.optim.Adam(target_actor.parameters(), lr=2e-4)
         generator = torch.Generator(device=env.device).manual_seed(42)
         for _ in range(1000):
             indices = torch.randint(len(inputs), (128,), device=env.device, generator=generator)
             opt.zero_grad()
-            error = target_actor(inputs[indices]) - output[indices]
+            error = target_actor(fit_inputs[indices]) - output[indices]
             loss = error[:, :4].square().mean() + 4.0 * error[:, 4:].square().mean()
             loss.backward()
             opt.step()
         with torch.no_grad():
+            if env.cfg.scale_height_init:
+                # 将 (h - midpoint)/scale 折叠到首层权重和偏置。PPO、ONNX 和两端回放仍直接输入米数 h。
+                before_fold = target_actor(fit_inputs)
+                layer = target_actor[0]
+                layer.weight[:, 11].div_(scale)
+                layer.bias.sub_(midpoint * layer.weight[:, 11])
+                fold_error = (target_actor(inputs) - before_fold).abs().max().item()
+                if fold_error > 1e-5:
+                    raise RuntimeError(f'Height scaling fold changed the actor output: {fold_error:g}')
+                metrics['scale_fold_max_abs_action_error'] = fold_error
+            # 固定同一状态后分别换高低命令，投影到四髋同步伸缩方向。增益单位是归一化动作每米。
+            predictions = target_actor(height_inputs).reshape(len(states), len(heights), 6)
+            swing = (predictions[:, -1, :4] - predictions[:, 0, :4]) * mirror
             metrics.update(fit_updates=1000, samples=len(inputs),
+                           physical_samples=len(states), paired_height_init=env.cfg.paired_height_init,
+                           scale_height_init=env.cfg.scale_height_init,
+                           forward_label_trim_per_s=forward_trim,
                            imitation_rmse=(target_actor(inputs) - output).square().mean().sqrt().item(),
+                           fixed_state_extension_gain_per_m=(swing.mean() / (high - low)).item(),
                            labeled_height_gain_action_per_m=1 / 0.011)
     metrics.update(path=str(source.resolve()), sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
                    variant=env.cfg.observation_variant, teacher_used_for_run_time=False)
@@ -108,11 +157,12 @@ def initialize_from_local_stable(runner, env, source, run_dir):
     env.reset()
 
 
-def copy_direct_actor(runner, source, run_dir):
+def copy_direct_actor(runner, source, run_dir, *, target=None, record='initialization.json'):
     # 同一 28 维合同可直接复用本车的 Actor 初始化，另一个任务仍使用自己的价值网络及 PPO 更新。
     saved = torch.load(source, map_location=runner.device, weights_only=True)['model_state_dict']
     weights = {key.removeprefix('actor.'): value for key, value in saved.items() if key.startswith('actor.')}
-    runner.alg.policy.actor.load_state_dict(weights, strict=True)
+    target = runner.alg.policy.actor if target is None else target
+    target.load_state_dict(weights, strict=True)
     metadata = {'path': str(source.resolve()), 'sha256': hashlib.sha256(source.read_bytes()).hexdigest(),
                 'variant': 'A', 'copy': 'actor weights only'}
-    (run_dir / 'initialization.json').write_text(json.dumps(metadata, indent=2) + '\n')
+    (run_dir / record).write_text(json.dumps(metadata, indent=2) + '\n')
