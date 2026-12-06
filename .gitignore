@@ -31,6 +31,8 @@ runs/
 
 # CAD 与三维原件
 /RMUC2027.stp
+/assets/cad/
+/docs/internal/
 *.stp
 *.step
 *.sldasm

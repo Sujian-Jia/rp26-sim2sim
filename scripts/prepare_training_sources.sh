@@ -2,7 +2,8 @@
 # Fetch the two upstream checkouts and print the local training prerequisites.
 set -u
 
-project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || exit 1
+# 从 scripts/ 回到仓库根目录，资产和本机日志路径仍相对仓库根目录。
+project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd) || exit 1
 projects=$(dirname -- "$project")
 conda_root="$HOME/miniconda3"
 sim="$HOME/isaacsim-4.5"
@@ -15,7 +16,7 @@ clone_with() {
 }
 
 prepare_source() {
-    local label=$1 target=$2 ref=$3 url=$4 head
+    local label=$1 target=$2 ref=$3 url=$4 entry=$5 head
     if [[ ! -e "$target" && ! -L "$target" ]]; then
         printf '\n[%s] Clone over HTTPS (HTTP/1.1)\n' "$label"
         if ! clone_with clone --depth 1 --branch "$ref" "$url" "$target"; then
@@ -38,7 +39,7 @@ prepare_source() {
         printf '[%s] HEAD is not %s; checkout left unchanged\n' "$label" "$ref" >&2
         return 1
     fi
-    if [[ ! -r "$target/README.md" || ! -r "$target/scripts/rsl_rl/train.py" ]]; then
+    if [[ ! -r "$target/README.md" || ! -r "$target/$entry" ]]; then
         printf '[%s] Missing expected README.md or training entry; checkout left unchanged\n' "$label" >&2
         return 1
     fi
@@ -47,8 +48,9 @@ prepare_source() {
 
 lab_status=READY
 scut_status=READY
-prepare_source 'Isaac Lab' "$lab" v2.1.0 https://github.com/isaac-sim/IsaacLab.git || lab_status=NEEDS_DOWNLOAD
-prepare_source 'SCUT RL' "$scut" main https://github.com/scutrobotlab/wheeled-legged_RL.git || scut_status=NEEDS_DOWNLOAD
+# 两个上游在各自的目录下维护训练入口，所以分别核对。
+prepare_source 'Isaac Lab' "$lab" v2.1.0 https://github.com/isaac-sim/IsaacLab.git scripts/reinforcement_learning/rsl_rl/train.py || lab_status=NEEDS_DOWNLOAD
+prepare_source 'SCUT RL' "$scut" main https://github.com/scutrobotlab/wheeled-legged_RL.git scripts/rsl_rl/train.py || scut_status=NEEDS_DOWNLOAD
 
 printf '\n=== Training preflight ===\n'
 printf 'Isaac Lab source: %s\nSCUT RL reference: %s\n' "$lab_status" "$scut_status"

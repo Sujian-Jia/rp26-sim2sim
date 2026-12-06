@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -eo pipefail
 
-project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# 从 scripts/ 回到仓库根目录，资产和本机日志路径仍相对仓库根目录。
+project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 lab="$(dirname -- "$project")/IsaacLab-2.1.0"
 sim="$HOME/isaacsim-4.5"
 conda_root="$HOME/miniconda3"
@@ -26,7 +27,7 @@ export PYTHONNOUSERSITE=1 PYTHONUNBUFFERED=1 PYTHONFAULTHANDLER=1
 source "$sim/setup_conda_env.sh"
 cd "$project"
 statuses=(0 0)
-"$train_env/bin/python" "$project/rp26_flat.py" --run-dir "$run_dir" "$@" 2>&1 | tee "$run_dir/run.log" || statuses=("${PIPESTATUS[@]}")
+"$train_env/bin/python" -m rp26.rp26_flat --run-dir "$run_dir" "$@" 2>&1 | tee "$run_dir/run.log" || statuses=("${PIPESTATUS[@]}")
 if (( statuses[1] != 0 )); then
     printf 'FAIL: Could not write %s (tee exit %s)\n' "$run_dir/run.log" "${statuses[1]}" >&2
     exit "${statuses[1]}"

@@ -8,8 +8,8 @@ from tempfile import TemporaryDirectory
 
 from pxr import Gf, Usd, UsdGeom, UsdPhysics, UsdUtils
 
-PROJECT = Path(__file__).resolve().parent
-frames = runpy.run_path(str(PROJECT / 'test_vehicle_spring_loop.py'))
+# 同目录的机构脚本提供上一层验收用的模型和闭环定义。
+frames = runpy.run_path(str(Path(__file__).with_name('test_vehicle_spring_loop.py')))
 local_frame = frames['local_frame']
 set_local_frame = frames['set_local_frame']
 SOURCE = frames['ASSET']

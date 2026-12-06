@@ -28,9 +28,9 @@ from isaaclab_rl.rsl_rl import (
     RslRlVecEnvWrapper,
 )
 
-import test_vehicle_ground_contact as ground
-from rp26_observation import HIP_SCALE, WHEEL_SCALE, observation_parts
-from rp26_spring import BASE_FORCE_N, LEGACY, load_profile
+from rp26.mechanism import test_vehicle_ground_contact as ground
+from rp26.rp26_observation import HIP_SCALE, WHEEL_SCALE, observation_parts
+from rp26.rp26_spring import BASE_FORCE_N, LEGACY, load_profile
 
 # 行动顺序固定为负侧主髋、副髋、正侧主髋、副髋、负侧轮、正侧轮。
 # 观测里的关节顺序也跟随这些名称。移植到 MuJoCo 时，需要对应同一物理关节。

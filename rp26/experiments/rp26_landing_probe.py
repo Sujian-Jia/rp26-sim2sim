@@ -5,8 +5,8 @@ from pathlib import Path
 import sys
 import tempfile
 
-from rp26_motion import PROJECT, run_capture
-from rp26_spring import BASE_FORCE_N, LEGACY, V2
+from rp26.experiments.rp26_motion import PROJECT, run_capture
+from rp26.rp26_spring import BASE_FORCE_N, LEGACY, V2
 
 PASS = 'PASS: RP26 landing probe'
 SIDES = ('neg', 'pos')
@@ -23,8 +23,8 @@ def probe(output, replay, spring_profile=LEGACY):
     app = AppLauncher(headless=True, device='cpu', fast_shutdown=True).app
     try:
         from pxr import Usd, UsdPhysics
-        from rp26_flat_env import FlatCfg, FlatEnv, make_asset, ground
-        from rp26_motion_video import rotation_matrices
+        from rp26.rp26_flat_env import FlatCfg, FlatEnv, make_asset, ground
+        from rp26.experiments.rp26_motion_video import rotation_matrices
 
         asset = output / 'probe.usda'
         initial, signs, anchors = make_asset(asset)
@@ -164,5 +164,5 @@ if __name__ == '__main__':
         parent = PROJECT / 'logs/rp26_landing'
         parent.mkdir(parents=True, exist_ok=True)
         output = Path(tempfile.mkdtemp(prefix='probe_', dir=parent))
-        run_capture(output, args.replay_dir, worker=Path(__file__), success_marker=PASS)
+        run_capture(output, args.replay_dir, worker='rp26.experiments.rp26_landing_probe', success_marker=PASS)
         print(f'Landing comparison: {output}')

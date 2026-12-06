@@ -7,7 +7,8 @@ import runpy
 import tempfile
 from xml.etree import ElementTree as ET
 
-PROJECT = Path(__file__).resolve().parent
+# 本文件在 rp26/mechanism/ 下，向上两层取仓库根目录。USD 和 URDF 仍从根目录的 isaac_preview/ 读取。
+PROJECT = Path(__file__).resolve().parents[2]
 PREVIEW = PROJECT / 'isaac_preview'
 REFERENCE = PREVIEW / 'rp26_reference_pose.usda'
 IMPORTED = PREVIEW / 'rp26_full_vehicle/rp26_full_vehicle.usd'
@@ -19,7 +20,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='Validate in memory without saving a USD')
     args = parser.parse_args()
-    runtime = runpy.run_path(str(PROJECT / '\u751f\u6210\u53c2\u8003\u59ff\u6001.py'))
+    runtime = runpy.run_path(str(Path(__file__).with_name('生成参考姿态.py')))
     runtime['use_isaac_python']()
     from pxr import Gf, Usd, UsdGeom, UsdPhysics
 

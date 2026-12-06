@@ -5,7 +5,8 @@ from pathlib import Path
 
 from pxr import Gf, Usd, UsdGeom, UsdPhysics, UsdUtils
 
-ASSET = Path(__file__).resolve().parent / 'isaac_preview/rp26_leg_axes.usda'
+# 输入是仓库根目录的本机 USD，使用前一批校过的关节轴。
+ASSET = Path(__file__).resolve().parents[2] / 'isaac_preview/rp26_leg_axes.usda'
 ROD_PIVOT = 'neg_spring_rod_pivot_joint'
 KNEE = 'neg_knee_joint'
 SLIDE = 'neg_spring_slide_joint'

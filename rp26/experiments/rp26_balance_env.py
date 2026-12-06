@@ -7,7 +7,7 @@ import torch
 from isaaclab.utils import configclass
 from isaaclab.utils.math import quat_apply, quat_mul
 
-from rp26_flat_env import FlatCfg, FlatEnv, REPLAY_CASES, WHEELS, ground
+from rp26.rp26_flat_env import FlatCfg, FlatEnv, REPLAY_CASES, WHEELS, ground
 
 
 @configclass

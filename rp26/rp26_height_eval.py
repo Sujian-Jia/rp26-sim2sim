@@ -5,7 +5,7 @@ import torch
 from isaaclab.utils.math import quat_apply
 from pxr import Usd
 
-from rp26_flat_env import REPLAY_CASES, ground, replay
+from rp26.rp26_flat_env import REPLAY_CASES, ground, replay
 
 
 class IsaacLegGeometry:

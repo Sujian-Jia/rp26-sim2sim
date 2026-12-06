@@ -10,7 +10,8 @@ import subprocess
 import sys
 import time
 
-PROJECT = Path(__file__).resolve().parent
+# 仿真子进程从仓库根目录启动，同一个目录也用于定位 checkpoints 和采集结果。
+PROJECT = Path(__file__).resolve().parents[2]
 SIM = PROJECT.parent.parent / 'isaacsim-4.5'
 CONDA = PROJECT.parent.parent / 'miniconda3'
 ENV = CONDA / 'envs/rp26-isaaclab21'
@@ -29,7 +30,7 @@ def memory_available_mib():
     raise RuntimeError('Cannot read MemAvailable')
 
 
-def run_capture(output, checkpoint, *, worker=Path(__file__), success_marker=PASS):
+def run_capture(output, checkpoint, *, worker='rp26.experiments.rp26_motion', success_marker=PASS):
     # 用文件锁避免两次演示采集重叠。训练或桌面应用的开销由下面的内存保护另外监测。
     import fcntl
 
@@ -57,7 +58,7 @@ exec "$@"
         with log.open('w', encoding='utf-8') as stream:
             process = subprocess.Popen(
                 ['nice', '-n', '8', 'bash', '-c', setup, 'rp26-motion', str(CONDA), str(ENV), str(SIM),
-                 str(ENV / 'bin/python'), str(worker.resolve()), *capture_args],
+                 str(ENV / 'bin/python'), '-m', worker, *capture_args],
                 cwd=PROJECT, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True,
             )
             peak_rss_mib = 0
@@ -102,8 +103,8 @@ def capture(output, checkpoint):
     try:
         from isaaclab_rl.rsl_rl import RslRlVecEnvWrapper
         from rsl_rl.runners import OnPolicyRunner
-        from rp26_flat_env import FlatCfg, FlatEnv, REPLAY_CASES, WHEEL_SCALE, make_asset, runner_cfg
-        from rp26_motion_video import export_geometry
+        from rp26.rp26_flat_env import FlatCfg, FlatEnv, REPLAY_CASES, WHEEL_SCALE, make_asset, runner_cfg
+        from rp26.experiments.rp26_motion_video import export_geometry
 
         class MotionEnv(FlatEnv):
             capture_sample = None
@@ -220,8 +221,8 @@ def main():
     # 仿真进程已 wait，渲染和仿真不会同时占用内存。使用 Base 内现有的 CPU 编码器。
     render_env = dict(os.environ, OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', MKL_NUM_THREADS='1')
     subprocess.run(
-        ['nice', '-n', '8', str(CONDA / 'bin/python'), str(PROJECT / 'rp26_motion_video.py'), str(output)],
-        env=render_env, check=True,
+        ['nice', '-n', '8', str(CONDA / 'bin/python'), '-m', 'rp26.experiments.rp26_motion_video', str(output)],
+        cwd=PROJECT, env=render_env, check=True,
     )
     print(f'PASS: RP26 motion video | {output}', flush=True)
 

@@ -9,7 +9,7 @@ import sys
 import traceback
 
 from isaaclab.app import AppLauncher
-from rp26_spring import BASE_FORCE_N, LEGACY, SPRING_MODES
+from rp26.rp26_spring import BASE_FORCE_N, LEGACY, SPRING_MODES
 
 
 def parse_args():
@@ -57,7 +57,7 @@ def main(args):
     launcher = AppLauncher(headless=not args.gui, device='cpu', fast_shutdown=True)
     try:
         # 环境依赖 Isaac Sim 扩展。等 AppLauncher 启动 Kit 再导入，扩展才可用。
-        from rp26_flat_env import run_batch
+        from rp26.rp26_flat_env import run_batch
 
         run_batch(args, launcher.app)
     except Exception:

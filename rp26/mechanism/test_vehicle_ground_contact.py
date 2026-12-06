@@ -6,8 +6,8 @@ import runpy
 
 from pxr import Gf, PhysxSchema, PhysicsSchemaTools, Usd, UsdGeom, UsdPhysics, UsdShade, UsdUtils
 
-PROJECT = Path(__file__).resolve().parent
-loops = runpy.run_path(str(PROJECT / 'test_vehicle_leg_loops.py'))
+# 同目录的机构脚本提供上一层验收用的模型和闭环定义。
+loops = runpy.run_path(str(Path(__file__).with_name('test_vehicle_leg_loops.py')))
 ASSET = loops['OUTPUT']
 IMPORTED = ASSET.parent / 'rp26_full_vehicle/rp26_full_vehicle.usd'
 SIDES = loops['SIDES']

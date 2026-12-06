@@ -8,7 +8,7 @@ import sys
 import traceback
 
 from isaaclab.app import AppLauncher
-from rp26_spring import BASE_FORCE_N, PASSIVE_BASELINE
+from rp26.rp26_spring import BASE_FORCE_N, PASSIVE_BASELINE
 
 
 def main():
@@ -70,14 +70,14 @@ def main():
     sys.argv = sys.argv[:1]
     launcher = AppLauncher(headless=True, device='cpu', fast_shutdown=True)
     try:
-        from rp26_flat_env import run_batch
-        from rp26_sequence_env import DirectHeightCfg, SequenceCfg, SequenceEnv
+        from rp26.rp26_flat_env import run_batch
+        from rp26.rp26_sequence_env import DirectHeightCfg, SequenceCfg, SequenceEnv
         from rsl_rl.runners import OnPolicyRunner
-        from rp26_sequence_policy import SequenceRunner
+        from rp26.rp26_sequence_policy import SequenceRunner
 
         env_type = SequenceEnv
         if args.mode == 'jump':
-            from rp26_jump_env import JumpSequenceEnv
+            from rp26.rp26_jump_env import JumpSequenceEnv
             env_type = JumpSequenceEnv
 
         def configure(flat):
@@ -94,7 +94,7 @@ def main():
             cfg.terrain_initial_level = args.terrain_start_level
             cfg.domain_randomization = args.domain_randomization
             if cfg.terrain_curriculum:
-                from rp26_terrain_curriculum import ENV_SPACING_M
+                from rp26.rp26_terrain_curriculum import ENV_SPACING_M
                 cfg.scene.env_spacing = ENV_SPACING_M
             cfg.gas_spring_force_n = flat.gas_spring_force_n
             cfg.spring_profile = flat.spring_profile
@@ -135,15 +135,15 @@ def main():
             print(f'Command schedule SHA-256: {hashlib.sha256(path.read_bytes()).hexdigest()}', flush=True)
 
             if args.warm_start:
-                from rp26_warm_start import initialize_from_local_stable
+                from rp26.rp26_warm_start import initialize_from_local_stable
                 initialize_from_local_stable(runner, env, args.warm_start, args.run_dir)
             if args.initialize_actor:
-                from rp26_warm_start import copy_direct_actor
+                from rp26.rp26_warm_start import copy_direct_actor
                 copy_direct_actor(runner, args.initialize_actor, args.run_dir)
             if args.mode == 'jump':
                 # 独立 Stable actor 只在 28 步 Jump 窗口外生效，PPO 更新输出仍来自 Jump 网络。
                 import copy
-                from rp26_warm_start import copy_direct_actor
+                from rp26.rp26_warm_start import copy_direct_actor
                 stable_model = copy.deepcopy(runner.alg.policy.actor).eval().requires_grad_(False)
                 copy_direct_actor(runner, args.jump_stable, args.run_dir, target=stable_model, record='stable_initializer.json')
                 env.baseline = stable_model.to(env.device)
@@ -152,13 +152,13 @@ def main():
 
         replay_batch = None
         if args.height_sweep:
-            from rp26_height_eval import height_sweep
+            from rp26.rp26_height_eval import height_sweep
             replay_batch = height_sweep
         if args.height_reach_probe:
-            from rp26_height_reach import reach_probe
+            from rp26.rp26_height_reach import reach_probe
             replay_batch = reach_probe
         if args.pin_sweep:
-            from rp26_pin_eval import pin_sweep
+            from rp26.rp26_pin_eval import pin_sweep
             replay_batch = pin_sweep
         def write_training_events(env, out):
             # 保存训练内每个克隆的计数，与独立探针核对。5 和 10 mm 分开报告。

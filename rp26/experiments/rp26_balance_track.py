@@ -4,7 +4,7 @@ import sys
 import traceback
 
 from isaaclab.app import AppLauncher
-from rp26_flat import parse_args
+from rp26.rp26_flat import parse_args
 
 
 def main():
@@ -14,8 +14,8 @@ def main():
     try:
         import torch
         from isaaclab.utils import configclass
-        from rp26_balance_env import BalanceCfg, BalanceEnv
-        from rp26_flat_env import run_batch
+        from rp26.experiments.rp26_balance_env import BalanceCfg, BalanceEnv
+        from rp26.rp26_flat_env import run_batch
 
         @configclass
         class TrackingCfg(BalanceCfg):

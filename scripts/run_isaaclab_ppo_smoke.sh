@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -Eeo pipefail
 
-project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# 从 scripts/ 回到仓库根目录，资产和本机日志路径仍相对仓库根目录。
+project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 lab="$(dirname -- "$project")/IsaacLab-2.1.0"
 sim="$HOME/isaacsim-4.5"
 conda_root="$HOME/miniconda3"

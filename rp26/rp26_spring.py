@@ -4,7 +4,8 @@ import math
 from hashlib import sha256
 from pathlib import Path
 
-PROFILE_ROOT = Path(__file__).resolve().parent / 'logs/agent_goal'
+# 表格和验收证据一起留在仓库根目录的 logs/，从包目录向上一级定位。
+PROFILE_ROOT = Path(__file__).resolve().parents[1] / 'logs/agent_goal'
 SPRING_PROFILE = PROFILE_ROOT / 'spring_v2/profile.json'
 LEGACY = 'constant_500n'
 V2 = 'equivalent_v2'

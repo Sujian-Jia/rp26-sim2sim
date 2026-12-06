@@ -6,7 +6,7 @@ from rsl_rl.modules import ActorCritic
 from rsl_rl.runners import OnPolicyRunner
 import rsl_rl.runners.on_policy_runner as rsl_runner
 
-from rp26_observation import ACTION_DIM, FRAME_DIM, HISTORY_DIM
+from rp26.rp26_observation import ACTION_DIM, FRAME_DIM, HISTORY_DIM
 
 
 class SequenceActor(nn.Module):

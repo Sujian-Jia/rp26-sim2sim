@@ -5,9 +5,9 @@ from isaaclab import sim
 from isaaclab.utils.math import quat_from_euler_xyz, quat_mul
 from isaaclab.utils import configclass
 
-from rp26_flat_env import FlatCfg, FlatEnv
-from rp26_terrain_curriculum import STRIDE_M, TERRAIN_NAMES, randomized_dynamics, spawn_course, terrain_height
-from rp26_observation import (
+from rp26.rp26_flat_env import FlatCfg, FlatEnv
+from rp26.rp26_terrain_curriculum import STRIDE_M, TERRAIN_NAMES, randomized_dynamics, spawn_course, terrain_height
+from rp26.rp26_observation import (
     COMMAND_DIM, DIRECT_HEIGHT_DIM, FRAME_DIM, HEIGHT_DEFAULT_M, HEIGHT_MAX_M, HEIGHT_MIN_M,
     HISTORY_DIM, HISTORY_FRAMES, STABLE_COMMAND_SCALE, observation_parts, sequence_parts,
 )

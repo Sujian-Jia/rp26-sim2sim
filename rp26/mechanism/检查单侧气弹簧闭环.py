@@ -7,7 +7,8 @@ from xml.etree import ElementTree as ET
 from pxr import Gf, Usd, UsdGeom, UsdPhysics, UsdUtils
 
 
-PROJECT = Path(__file__).resolve().parent
+# 本文件在 rp26/mechanism/ 下，向上两层取仓库根目录。USD 和 URDF 仍从根目录的 isaac_preview/ 读取。
+PROJECT = Path(__file__).resolve().parents[2]
 PREVIEW = PROJECT / 'isaac_preview'
 EXPORT = Path('/media/jsj/E0FED58CFED55AFC/Project/RP_26_Final/机械图纸/轮腿导出/整车修订')
 CLOSURE = 'neg_spring_rod_pivot_joint'

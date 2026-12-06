@@ -5,7 +5,7 @@ import json
 import torch
 from rsl_rl.modules import ActorCritic
 
-from rp26_observation import FRAME_DIM, HIP_SCALE, STABLE_COMMAND_SCALE, WHEEL_SCALE
+from rp26.rp26_observation import FRAME_DIM, HIP_SCALE, STABLE_COMMAND_SCALE, WHEEL_SCALE
 
 
 def legacy_actor(source, device):

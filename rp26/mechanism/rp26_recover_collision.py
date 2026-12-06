@@ -64,7 +64,7 @@ def add_mjcf_collision(path, boxes):
 
 def add_usd_collision(stage, robot, boxes):
     from pxr import Gf, PhysxSchema, UsdGeom, UsdShade
-    from test_vehicle_ground_contact import add_collision
+    from rp26.mechanism.test_vehicle_ground_contact import add_collision
 
     cache = UsdGeom.XformCache()
     # 整车 USD 根节点已经将 CAD +Y 朝上转成世界 +Z 朝上。各关节刚体用各自铰点作原点。

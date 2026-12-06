@@ -3,7 +3,7 @@ import csv
 
 import torch
 
-from rp26_height_eval import HEIGHT_FIELDS, IsaacLegGeometry
+from rp26.rp26_height_eval import HEIGHT_FIELDS, IsaacLegGeometry
 
 
 @torch.inference_mode()

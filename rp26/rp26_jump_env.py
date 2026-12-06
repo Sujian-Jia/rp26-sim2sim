@@ -2,8 +2,8 @@
 import torch
 from isaaclab.utils.math import quat_apply
 
-from rp26_flat_env import ground
-from rp26_sequence_env import SequenceEnv
+from rp26.rp26_flat_env import ground
+from rp26.rp26_sequence_env import SequenceEnv
 
 
 JUMP_TICKS = 28
