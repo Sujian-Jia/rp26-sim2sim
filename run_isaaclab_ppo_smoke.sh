@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -Eeo pipefail
 
-project=/home/jsj/Projects/RP_RL
-lab=/home/jsj/Projects/IsaacLab-2.1.0
-sim=/home/jsj/isaacsim-4.5
-conda_root=/home/jsj/miniconda3
+project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+lab="$(dirname -- "$project")/IsaacLab-2.1.0"
+sim="$HOME/isaacsim-4.5"
+conda_root="$HOME/miniconda3"
 train_env="$conda_root/envs/rp26-isaaclab21"
 expected_lab_commit=21f7136325136ca3f6ca4e0a8125edffe5c24f7e
 train="$lab/scripts/reinforcement_learning/rsl_rl/train.py"

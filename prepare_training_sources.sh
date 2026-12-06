@@ -2,8 +2,10 @@
 # Fetch the two upstream checkouts and print the local training prerequisites.
 set -u
 
-projects=/home/jsj/Projects
-sim=/home/jsj/isaacsim-4.5
+project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || exit 1
+projects=$(dirname -- "$project")
+conda_root="$HOME/miniconda3"
+sim="$HOME/isaacsim-4.5"
 lab="$projects/IsaacLab-2.1.0"
 scut="$projects/wheeled-legged_RL"
 git_options=(-c http.version=HTTP/1.1 -c http.sslVerify=true -c http.lowSpeedLimit=1 -c http.lowSpeedTime=30)
@@ -56,8 +58,8 @@ if [[ -r "$sim/VERSION" && -x "$sim/kit/python/bin/python3" ]]; then
 else
     printf 'Isaac Sim build: not found at %s\n' "$sim"
 fi
-if [[ -x /home/jsj/miniconda3/bin/conda ]]; then
-    /home/jsj/miniconda3/bin/conda --version
+if [[ -x "$conda_root/bin/conda" ]]; then
+    "$conda_root/bin/conda" --version
 fi
 if ! git lfs version 2>/dev/null; then
     printf 'Git LFS: not available (check whether the selected task needs it)\n'
